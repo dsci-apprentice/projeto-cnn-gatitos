@@ -1,4 +1,5 @@
 import importlib
+import json
 from pathlib import Path
 import platform
 import matplotlib.pyplot as plt
@@ -16,6 +17,93 @@ CNNClassificadorGatos = modelo_module.CNNClassificadorGatos
 
 # configura o dispositivo de processamento
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def _descrever_confusoes_classe(matriz_abs: np.ndarray, idx_classe: int, classes: list[str]) -> str:
+    suporte = int(matriz_abs[idx_classe].sum())
+    if suporte <= 0:
+        return "Sem amostras no conjunto de teste"
+
+    erros = []
+    for col_idx, nome_pred in enumerate(classes):
+        if col_idx == idx_classe:
+            continue
+        qtd = int(matriz_abs[idx_classe, col_idx])
+        if qtd > 0:
+            pct = (qtd / suporte) * 100.0
+            erros.append((qtd, f"{qtd} → {nome_pred} ({pct:.1f}%)"))
+
+    erros.sort(key=lambda item: item[0], reverse=True)
+    if erros:
+        return ", ".join(desc for _, desc in erros[:2])
+
+    recebidos = [
+        (int(matriz_abs[row_idx, idx_classe]), classes[row_idx])
+        for row_idx in range(len(classes))
+        if row_idx != idx_classe and int(matriz_abs[row_idx, idx_classe]) > 0
+    ]
+    recebidos.sort(key=lambda item: item[0], reverse=True)
+    if recebidos:
+        qtd_rec, nome_rec = recebidos[0]
+        return f"0 erros próprios (recebeu {qtd_rec} de {nome_rec})"
+    return "0 erros registrados"
+
+
+def salvar_metricas_json(y_real, y_pred, classes, caminho_salvar: Path):
+    relatorio = classification_report(
+        y_real,
+        y_pred,
+        target_names=classes,
+        output_dict=True,
+        zero_division=0
+    )
+    matriz_abs = confusion_matrix(y_real, y_pred, labels=list(range(len(classes))))
+
+    especies_dados = []
+    for idx, cl in enumerate(classes):
+        dados_cl = relatorio.get(cl, {})
+        suporte = int(dados_cl.get("support", int(matriz_abs[idx].sum())))
+        acertos = int(matriz_abs[idx, idx]) if matriz_abs.size > 0 else 0
+        precisao = round(float(dados_cl.get("precision", 0.0)) * 100.0, 2)
+        recall = round(float(dados_cl.get("recall", 0.0)) * 100.0, 2)
+        f1 = round(float(dados_cl.get("f1-score", 0.0)) * 100.0, 2)
+        confusao = _descrever_confusoes_classe(matriz_abs, idx, classes)
+
+        especies_dados.append({
+            "especie": cl,
+            "suporte": suporte,
+            "acertos": acertos,
+            "precisao": precisao,
+            "recall": recall,
+            "f1": f1,
+            "confusao": confusao
+        })
+
+    total_imagens = int(len(y_real))
+    total_acertos = int(np.trace(matriz_abs)) if matriz_abs.size > 0 else 0
+    acuracia_global = round((total_acertos / total_imagens) * 100.0, 2) if total_imagens > 0 else 0.0
+
+    payload = {
+        "total_imagens": total_imagens,
+        "total_acertos": total_acertos,
+        "acuracia_teste_pct": acuracia_global,
+        "macro_avg": {
+            "precisao": round(float(relatorio.get("macro avg", {}).get("precision", 0.0)) * 100.0, 2),
+            "recall": round(float(relatorio.get("macro avg", {}).get("recall", 0.0)) * 100.0, 2),
+            "f1": round(float(relatorio.get("macro avg", {}).get("f1-score", 0.0)) * 100.0, 2)
+        },
+        "weighted_avg": {
+            "precisao": round(float(relatorio.get("weighted avg", {}).get("precision", 0.0)) * 100.0, 2),
+            "recall": round(float(relatorio.get("weighted avg", {}).get("recall", 0.0)) * 100.0, 2),
+            "f1": round(float(relatorio.get("weighted avg", {}).get("f1-score", 0.0)) * 100.0, 2)
+        },
+        "especies": especies_dados
+    }
+
+    with open(caminho_salvar, "w", encoding="utf-8") as arquivo:
+        json.dump(payload, arquivo, indent=4, ensure_ascii=False)
+
+    print(f"  --> métricas por classe salvas em JSON em: {caminho_salvar}")
 
 
 def plotar_matrizes_confusao(y_real, y_pred, classes, caminho_salvar):
@@ -350,6 +438,13 @@ def avaliar_modelo():
     )
 
     print(relatorio)
+
+    salvar_metricas_json(
+        todos_rotulos_reais,
+        todas_predicoes,
+        classes,
+        pasta_outputs / "07_metricas_por_classe.json"
+    )
 
     # gera as visualizações das métricas
     print("\n[4/4] GERANDO VISUALIZAÇÕES")

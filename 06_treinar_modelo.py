@@ -1,155 +1,137 @@
-import argparse
 import importlib
-import random
-import time
 import json
 from pathlib import Path
 import platform
-import numpy as np
+import time
+import matplotlib.pyplot as plt
 import torch
 import torch.nn as nn
 import torch.optim as optim
-import matplotlib.pyplot as plt
 
-# carrega módulos locais
+# carrega dinamicamente os módulos locais com nomes numéricos
 carregamento_module = importlib.import_module("04_carregamento_dataset")
 obter_dataloaders = carregamento_module.obter_dataloaders
 
 modelo_module = importlib.import_module("05_modelo_cnn")
 CNNClassificadorGatos = modelo_module.CNNClassificadorGatos
 
-# configura dispositivo
+# configura o dispositivo de processamento
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-def definir_seed(seed: int = 42):
-    # garante reprodutibilidade
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
 
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed(seed)
-        torch.cuda.manual_seed_all(seed)
+def treinar_uma_epoca(modelo, loader, criterio, otimizador):
+    modelo.train()
 
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
+    perda_acumulada = 0.0
+    acertos = 0
+    total = 0
 
-def plotar_curvas_aprendizado(historico, melhor_epoca, caminho_salvar):
-    # organiza dados dos gráficos
+    for imagens, rotulos in loader:
+        imagens = imagens.to(device)
+        rotulos = rotulos.to(device)
+
+        otimizador.zero_grad()
+
+        saidas = modelo(imagens)
+        perda = criterio(saidas, rotulos)
+
+        perda.backward()
+        otimizador.step()
+
+        perda_acumulada += perda.item() * imagens.size(0)
+        _, predicoes = torch.max(saidas, 1)
+        acertos += (predicoes == rotulos).sum().item()
+        total += rotulos.size(0)
+
+    perda_media = perda_acumulada / total
+    acuracia = (acertos / total) * 100
+
+    return perda_media, acuracia
+
+
+def validar_uma_epoca(modelo, loader, criterio):
+    modelo.eval()
+
+    perda_acumulada = 0.0
+    acertos = 0
+    total = 0
+
+    with torch.inference_mode():
+        for imagens, rotulos in loader:
+            imagens = imagens.to(device)
+            rotulos = rotulos.to(device)
+
+            saidas = modelo(imagens)
+            perda = criterio(saidas, rotulos)
+
+            perda_acumulada += perda.item() * imagens.size(0)
+            _, predicoes = torch.max(saidas, 1)
+            acertos += (predicoes == rotulos).sum().item()
+            total += rotulos.size(0)
+
+    perda_media = perda_acumulada / total
+    acuracia = (acertos / total) * 100
+
+    return perda_media, acuracia
+
+
+def plotar_curvas(historico, caminho_salvar):
     epocas = range(1, len(historico["train_loss"]) + 1)
-
-    plt.style.use(
-        "seaborn-v0_8-whitegrid"
-        if "seaborn-v0_8-whitegrid" in plt.style.available
-        else "default"
-    )
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
 
-    # apresenta evolução da perda
-    ax1.plot(
-        epocas,
-        historico["train_loss"],
-        label="Treino Loss",
-        color="#1f77b4",
-        linewidth=2
-    )
+    # curva de perda
+    ax1.plot(epocas, historico["train_loss"], label="Treino", marker="o")
+    ax1.plot(epocas, historico["val_loss"], label="Validação", marker="s")
+    ax1.set_title("Perda (Cross-Entropy) por Época")
+    ax1.set_xlabel("Épocas")
+    ax1.set_ylabel("Perda")
+    ax1.legend()
+    ax1.grid(True, linestyle="--", alpha=0.6)
 
-    ax1.plot(
-        epocas,
-        historico["val_loss"],
-        label="Validação Loss",
-        color="#ff7f0e",
-        linewidth=2
-    )
-
-    ax1.axvline(
-        x=melhor_epoca,
-        color="red",
-        linestyle="--",
-        alpha=0.7,
-        label=f"Melhor época ({melhor_epoca})"
-    )
-
-    ax1.set_title(
-        "Evolução da Perda (Cross-Entropy Loss)",
-        fontsize=12,
-        fontweight="bold"
-    )
-    ax1.set_xlabel("Épocas", fontsize=10)
-    ax1.set_ylabel("Perda", fontsize=10)
-    ax1.legend(loc="upper right")
-
-    # apresenta evolução da acurácia
-    ax2.plot(
-        epocas,
-        historico["train_acc"],
-        label="Treino Acc (%)",
-        color="#1f77b4",
-        linewidth=2
-    )
-
-    ax2.plot(
-        epocas,
-        historico["val_acc"],
-        label="Validação Acc (%)",
-        color="#ff7f0e",
-        linewidth=2
-    )
-
-    ax2.axvline(
-        x=melhor_epoca,
-        color="red",
-        linestyle="--",
-        alpha=0.7,
-        label=f"Melhor época ({melhor_epoca})"
-    )
-
-    ax2.set_title(
-        "Evolução da Acurácia (%)",
-        fontsize=12,
-        fontweight="bold"
-    )
-    ax2.set_xlabel("Épocas", fontsize=10)
-    ax2.set_ylabel("Acurácia (%)", fontsize=10)
-    ax2.legend(loc="upper right")
+    # curva de acurácia
+    ax2.plot(epocas, historico["train_acc"], label="Treino", marker="o")
+    ax2.plot(epocas, historico["val_acc"], label="Validação", marker="s")
+    ax2.set_title("Acurácia (%) por Época")
+    ax2.set_xlabel("Épocas")
+    ax2.set_ylabel("Acurácia (%)")
+    ax2.legend()
+    ax2.grid(True, linestyle="--", alpha=0.6)
 
     plt.tight_layout()
     plt.savefig(caminho_salvar, dpi=300)
     plt.close(fig)
 
-    print(f"gráfico salvo em: {caminho_salvar}")
+    print(f"  --> curvas de aprendizado salvas em: {caminho_salvar}")
 
-def treinar(epocas: int, batch_size: int, lr: float, paciencia: int):
-    # inicializa experimento
-    definir_seed(42)
 
-    # detecta dinamicamente o sistema operacional e direciona a pasta de outputs
+def treinar_modelo(epocas: int = 20, learning_rate: float = 0.001, batch_size: int = 32, paciencia: int = 3):
+    # detecta dinamicamente o sistema operacional e define caminhos organizados
     sistema_atual = platform.system().lower()
     pasta_outputs = Path(f"outputs/{sistema_atual}/01_cnn_scratch/runs/run_001")
     pasta_outputs.mkdir(parents=True, exist_ok=True)
 
-    inicio_treino = time.time()
+    print("\n" + "=" * 55)
+    print("           TREINAMENTO DO MODELO CNN")
+    print("=" * 55)
 
-    # carrega dados e modelo
-    train_loader, valid_loader, _, classes = obter_dataloaders(
-        tamanho_lote=batch_size
-    )
+    print(f"\nDispositivo computacional: {device}")
+    print(f"Ambiente operacional: {sistema_atual.upper()}")
+    print(f"Diretório de saídas: {pasta_outputs.resolve()}")
 
-    modelo = CNNClassificadorGatos(
-        num_classes=len(classes)
-    ).to(device)
+    # 1. carregando dados
+    print("\n[1/4] CARREGANDO DATASETS")
+    train_loader, valid_loader, _, classes = obter_dataloaders(tamanho_lote=batch_size)
+    print(f"  --> {len(classes)} classes carregadas: {classes}")
+    print(f"  --> batches de treino: {len(train_loader)} | batches de validação: {len(valid_loader)}")
 
+    # 2. inicializando modelo, critério e otimizador
+    print("\n[2/4] INICIALIZANDO ARQUITETURA E OTIMIZADOR")
+    modelo = CNNClassificadorGatos(num_classes=len(classes)).to(device)
     criterio = nn.CrossEntropyLoss()
+    otimizador = optim.Adam(modelo.parameters(), lr=learning_rate, weight_decay=1e-4)
 
-    # configura otimizador
-    otimizador = optim.Adam(
-        modelo.parameters(),
-        lr=lr,
-        weight_decay=1e-4
-    )
-
-    # configura agendador
+    # agendador de learning rate e controle de early stopping
     scheduler = optim.lr_scheduler.ReduceLROnPlateau(
         otimizador,
         mode="min",
@@ -158,255 +140,103 @@ def treinar(epocas: int, batch_size: int, lr: float, paciencia: int):
     )
 
     melhor_perda_val = float("inf")
+    melhor_acuracia_val = 0.0
     melhor_epoca = 0
-    paciencia_contador = 0
-
-    caminho_salvar_modelo = pasta_outputs / "melhor_modelo.pt"
+    epocas_sem_melhora = 0
+    caminho_melhor_modelo = pasta_outputs / "melhor_modelo.pt"
 
     historico = {
         "train_loss": [],
-        "val_loss": [],
         "train_acc": [],
+        "val_loss": [],
         "val_acc": []
     }
 
-    # apresenta configurações
-    print("\n" + "=" * 50)
-    print(f"TREINAMENTO DA CNN ({sistema_atual.upper()})")
-    print("=" * 50)
-    print(f"dispositivo: {device}")
-    print(f"épocas: {epocas} | batch: {batch_size} | lr: {lr}")
-    print(f"paciência: {paciencia}")
+    # 3. loop de treinamento
+    print("\n[3/4] INICIANDO LOOP DE TREINAMENTO")
+    print("-" * 55)
 
-    epoca_finalizada = 0
+    inicio_treino = time.time()
+    epocas_executadas = 0
 
-    for epoca in range(epocas):
-        epoca_finalizada = epoca
+    for epoca in range(1, epocas + 1):
+        epocas_executadas = epoca
+        inicio_epoca = time.time()
 
-        # executa treinamento
-        modelo.train()
+        perda_treino, acc_treino = treinar_uma_epoca(modelo, train_loader, criterio, otimizador)
+        perda_val, acc_val = validar_uma_epoca(modelo, valid_loader, criterio)
 
-        perda_treino_acumulada = 0.0
-        corretas_treino = 0
-        total_treino = 0
+        duracao_epoca = time.time() - inicio_epoca
 
-        for imagens, rotulos in train_loader:
-            imagens = imagens.to(device)
-            rotulos = rotulos.to(device)
-
-            otimizador.zero_grad()
-
-            saidas = modelo(imagens)
-            perda = criterio(saidas, rotulos)
-
-            perda.backward()
-            otimizador.step()
-
-            perda_treino_acumulada += perda.item() * imagens.size(0)
-
-            _, predicoes = torch.max(saidas, 1)
-
-            corretas_treino += (
-                predicoes == rotulos
-            ).sum().item()
-
-            total_treino += rotulos.size(0)
-
-        perda_treino = perda_treino_acumulada / total_treino
-        acuracia_treino = (corretas_treino / total_treino) * 100
-
-        # executa validação
-        modelo.eval()
-
-        perda_valid_acumulada = 0.0
-        corretas_valid = 0
-        total_valid = 0
-
-        with torch.no_grad():
-            for imagens, rotulos in valid_loader:
-                imagens = imagens.to(device)
-                rotulos = rotulos.to(device)
-
-                saidas = modelo(imagens)
-                perda = criterio(saidas, rotulos)
-
-                perda_valid_acumulada += perda.item() * imagens.size(0)
-
-                _, predicoes = torch.max(saidas, 1)
-
-                corretas_valid += (
-                    predicoes == rotulos
-                ).sum().item()
-
-                total_valid += rotulos.size(0)
-
-        perda_valid = perda_valid_acumulada / total_valid
-        acuracia_valid = (corretas_valid / total_valid) * 100
-
-        # atualiza agendador
-        scheduler.step(perda_valid)
-
-        # registra métricas
         historico["train_loss"].append(perda_treino)
-        historico["val_loss"].append(perda_valid)
-        historico["train_acc"].append(acuracia_treino)
-        historico["val_acc"].append(acuracia_valid)
+        historico["train_acc"].append(acc_treino)
+        historico["val_loss"].append(perda_val)
+        historico["val_acc"].append(acc_val)
 
-        # apresenta resultados
-        print(f"\népoca {epoca + 1}/{epocas}")
-        print("-" * 40)
-
-        print(
-            f"[TRAIN] Loss: {perda_treino:.4f} | "
-            f"Acurácia: {acuracia_treino:.2f}%"
-        )
+        # atualiza o scheduler com base na perda de validação
+        scheduler.step(perda_val)
+        lr_atual = otimizador.param_groups[0]["lr"]
 
         print(
-            f"[VAL]   Loss: {perda_valid:.4f} | "
-            f"Acurácia: {acuracia_valid:.2f}%"
+            f"Época [{epoca:02d}/{epocas:02d}] ({duracao_epoca:.1f}s) | "
+            f"Treino Loss: {perda_treino:.4f} Acc: {acc_treino:.2f}% | "
+            f"Val Loss: {perda_val:.4f} Acc: {acc_val:.2f}% | "
+            f"LR: {lr_atual:.6f}"
         )
 
-        # atualiza melhor checkpoint
-        if perda_valid < melhor_perda_val:
-            melhor_perda_val = perda_valid
-            melhor_epoca = epoca + 1
-            paciencia_contador = 0
-
-            torch.save(
-                modelo.state_dict(),
-                caminho_salvar_modelo
-            )
-
-            print(
-                f"novo melhor modelo: "
-                f"{melhor_perda_val:.4f}"
-            )
-
+        # salva o melhor modelo baseado na menor perda de validação
+        if perda_val < melhor_perda_val:
+            melhor_perda_val = perda_val
+            melhor_acuracia_val = acc_val
+            melhor_epoca = epoca
+            epocas_sem_melhora = 0
+            torch.save(modelo.state_dict(), caminho_melhor_modelo)
+            print(f"  --> [CHECKPOINT] novo melhor modelo salvo! (Val Loss: {perda_val:.4f})")
         else:
-            paciencia_contador += 1
+            epocas_sem_melhora += 1
+            print(f"  --> sem melhora na Val Loss ({epocas_sem_melhora}/{paciencia})")
 
-            print(
-                f"sem melhoria na validação: "
-                f"{paciencia_contador}/{paciencia}"
-            )
-
-        # interrompe sem melhorias
-        if paciencia_contador >= paciencia:
-            print(
-                f"\nearly stopping: "
-                f"treinamento interrompido na época {epoca + 1}"
-            )
+        if epocas_sem_melhora >= paciencia:
+            print(f"\n[EARLY STOPPING] treinamento interrompido na época {epoca} por ausência de melhora.")
             break
 
-    # calcula duração
-    tempo_total = time.time() - inicio_treino
-    total_epocas_rodadas = epoca_finalizada + 1
+    tempo_total_treino = time.time() - inicio_treino
+    tempo_medio_epoca = tempo_total_treino / epocas_executadas if epocas_executadas > 0 else 0.0
 
-    tempo_medio_epoca = (
-        tempo_total / total_epocas_rodadas
-        if total_epocas_rodadas > 0
-        else 0
-    )
+    # 4. salvando resultados e gráficos
+    print("\n[4/4] SALVANDO HISTÓRICO, MÉTRICAS DE TEMPO E GRÁFICOS")
 
-    # MELHORIA: Captura a melhor acurácia de validação alcançada durante o treino
-    melhor_acc_validacao = max(historico["val_acc"]) if historico["val_acc"] else 0.0
+    torch.save(historico, pasta_outputs / "historico_treino.pt")
+    print(f"  --> histórico salvo em: {pasta_outputs / 'historico_treino.pt'}")
 
     relatorio_tempo = {
-        "tempo_total_segundos": round(tempo_total, 2),
-        "tempo_total_minutos": round(tempo_total / 60, 2),
-        "tempo_medio_por_epoca_segundos": round(
-            tempo_medio_epoca, 2
-        ),
-        "epocas_executadas": total_epocas_rodadas,
-        "melhor_acuracia_validacao_pct": round(melhor_acc_validacao, 2)  # <-- Adicionado para uniformizar com os blocos 09 e 10
+        "tempo_total_segundos": round(tempo_total_treino, 2),
+        "tempo_total_minutos": round(tempo_total_treino / 60, 2),
+        "tempo_medio_por_epoca_segundos": round(tempo_medio_epoca, 2),
+        "epocas_executadas": epocas_executadas,
+        "melhor_epoca": melhor_epoca,
+        "learning_rate": learning_rate,
+        "batch_size": batch_size,
+        "melhor_acuracia_validacao_pct": round(melhor_acuracia_val, 2)
     }
 
-    # salva relatório de tempo
-    caminho_tempo = pasta_outputs / "06_tempo_treino.json"
+    caminho_tempo_json = pasta_outputs / "06_tempo_treino.json"
+    with open(caminho_tempo_json, "w", encoding="utf-8") as arquivo:
+        json.dump(relatorio_tempo, arquivo, indent=4, ensure_ascii=False)
+    print(f"  --> métricas de tempo salvas em: {caminho_tempo_json}")
 
-    with open(caminho_tempo, "w", encoding="utf-8") as arquivo:
-        json.dump(
-            relatorio_tempo,
-            arquivo,
-            indent=4,
-            ensure_ascii=False
-        )
+    plotar_curvas(historico, pasta_outputs / "06_curvas_treinamento.png")
 
-    # salva histórico
-    torch.save(
-        historico,
-        pasta_outputs / "historico_treino.pt"
-    )
-
-    # gera gráficos
-    caminho_grafico = pasta_outputs / "06_curvas_treinamento.png"
-
-    plotar_curvas_aprendizado(
-        historico,
-        melhor_epoca,
-        caminho_grafico
-    )
-
-    # apresenta resumo final
-    print("\n" + "=" * 50)
-    print("TREINAMENTO CONCLUÍDO")
-    print("=" * 50)
-
-    print(
-        f"tempo total: "
-        f"{tempo_total // 60:.0f}m {tempo_total % 60:.0f}s"
-    )
-
-    print(f"tempo médio por época: {tempo_medio_epoca:.2f}s")
-
-    print(
-        f"melhor perda de validação: "
-        f"{melhor_perda_val:.4f} (época {melhor_epoca})"
-    )
-
-    print(f"modelo salvo em: {caminho_salvar_modelo}")
-    print(f"relatório salvo em: {caminho_tempo}")
-    print(f"gráfico salvo em: {caminho_grafico}")
+    print("\n" + "=" * 55)
+    print("           TREINAMENTO CONCLUÍDO")
+    print("=" * 55)
+    print(f"  - melhor perda de validação: {melhor_perda_val:.4f}")
+    print(f"  - melhor acurácia de validação: {melhor_acuracia_val:.2f}% (época {melhor_epoca})")
+    print(f"  - tempo total: {tempo_total_treino:.2f}s ({tempo_total_treino/60:.2f} min)")
+    print(f"  - tempo médio por época: {tempo_medio_epoca:.2f}s")
+    print(f"  - melhor modelo salvo em: {caminho_melhor_modelo}")
+    print("\n  --> todos os processos foram finalizados.\n")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(
-        description="treinamento da cnn para classificação de felinos"
-    )
-
-    parser.add_argument(
-        "--epocas",
-        type=int,
-        default=20,
-        help="número máximo de épocas"
-    )
-
-    parser.add_argument(
-        "--batch_size",
-        type=int,
-        default=32,
-        help="tamanho do lote de imagens"
-    )
-
-    parser.add_argument(
-        "--lr",
-        type=float,
-        default=0.001,
-        help="taxa de aprendizado inicial"
-    )
-
-    parser.add_argument(
-        "--paciencia",
-        type=int,
-        default=3,
-        help="épocas sem melhoria para early stopping"
-    )
-
-    args = parser.parse_args()
-
-    treinar(
-        epocas=args.epocas,
-        batch_size=args.batch_size,
-        lr=args.lr,
-        paciencia=args.paciencia
-    )
+    treinar_modelo(epocas=20, learning_rate=0.001, batch_size=32, paciencia=3)

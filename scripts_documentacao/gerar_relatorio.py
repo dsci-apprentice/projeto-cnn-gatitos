@@ -2,45 +2,145 @@ import argparse
 import base64
 import json
 import os
+import platform
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_OUTPUT_REL = "relatorios/windows/relatorio_windows.html"
+AMBIENTES_SUPORTADOS = ("windows", "linux")
 
-JSON_PATHS = {
-    "hardware": BASE_DIR / "outputs/windows/01_cnn_scratch/runs/run_001/08_metadados_hardware.json",
-    "cnn_tempo": BASE_DIR / "outputs/windows/01_cnn_scratch/runs/run_001/06_tempo_treino.json",
-    "tl": BASE_DIR / "outputs/windows/02_transfer_learning/runs/run_001/09_relatorio_transfer_learning.json",
-    "ft": BASE_DIR / "outputs/windows/03_fine_tuning/runs/run_001/10_relatorio_fine_tuning.json",
-    "comparativo": BASE_DIR / "relatorios/windows/comparativos/11_relatorio_comparativo_geral.json",
-    "teste_externo": BASE_DIR / "outputs/windows/01_cnn_scratch/runs/run_001/12_relatorio_teste_externo_cnn.json",
-}
 
-CHART_SPECS = [
-    {"key": "painel_comparativo", "cat": "comparativo", "titulo": "Painel Comparativo Geral (Validação — Windows)", "desc": "Acurácia de validação consolidada entre CNN From Scratch, Transfer Learning e Fine-Tuning.", "candidates": ["relatorios/windows/comparativos/11_painel_comparativo_geral.png", "relatorios/windows/comparativos/11_painel_comparativo_geral.jpg"]},
-    {"key": "curvas_cnn", "cat": "cnn", "titulo": "CNN From Scratch — Curvas de Perda e Acurácia", "desc": "Evolução da perda (Cross-Entropy) e acurácia (%) ao longo das épocas executadas.", "candidates": ["outputs/windows/01_cnn_scratch/runs/run_001/06_curvas_treinamento.jpg", "outputs/windows/01_cnn_scratch/runs/run_001/06_curvas_treinamento.png"]},
-    {"key": "taxa_erro_cnn", "cat": "cnn", "titulo": "CNN From Scratch — Evolução da Taxa de Erro (%)", "desc": "Evolução da taxa de erro (%) em treino e validação por época.", "candidates": ["outputs/windows/01_cnn_scratch/runs/run_001/07_grafico_taxa_erro.png", "outputs/windows/01_cnn_scratch/runs/run_001/07_grafico_taxa_erro.jpg"]},
-    {"key": "matrizes_confusao", "cat": "cnn", "titulo": "CNN From Scratch — Matrizes de Confusão (Teste)", "desc": "Contagens absolutas e recall normalizado (%) nas 256 imagens de teste (208 acertos = 81,25%).", "candidates": ["outputs/windows/01_cnn_scratch/runs/run_001/07_matrizes_confusao.jpg", "outputs/windows/01_cnn_scratch/runs/run_001/07_matrizes_confusao.png"]},
-    {"key": "metricas_classe", "cat": "cnn", "titulo": "CNN From Scratch — Métricas Detalhadas por Espécie", "desc": "Precisão, Recall e F1-Score (%) por espécie no conjunto de teste.", "candidates": ["outputs/windows/01_cnn_scratch/runs/run_001/07_metricas_por_classe.png", "outputs/windows/01_cnn_scratch/runs/run_001/07_metricas_por_classe.jpg"]},
-    {"key": "teste_externo_fig", "cat": "cnn", "titulo": "CNN From Scratch — Teste Externo Padronizado", "desc": "Comparação visual de inferência entre amostras de desenvolvimento e dataset externo padronizado.", "candidates": ["outputs/windows/01_cnn_scratch/runs/run_001/12_comparacao_comportamento_cnn.jpg", "outputs/windows/01_cnn_scratch/runs/run_001/12_comparacao_comportamento_cnn.png"]},
-    {"key": "curvas_tl", "cat": "mobilenet", "titulo": "MobileNetV2 (Transfer Learning) — Curvas de Aprendizado", "desc": "Backbone congelado por 10 épocas; evolução da perda e da acurácia de validação.", "candidates": ["outputs/windows/02_transfer_learning/runs/run_001/09_curvas_transfer_learning.png", "outputs/windows/02_transfer_learning/runs/run_001/09_curvas_transfer_learning.jpg"]},
-    {"key": "curvas_ft", "cat": "mobilenet", "titulo": "MobileNetV2 (Fine-Tuning) — Curvas de Aprendizado", "desc": "Descongelamento de features[14:] por 10 épocas; evolução da perda e da acurácia de validação.", "candidates": ["outputs/windows/03_fine_tuning/runs/run_001/10_curvas_fine_tuning.png", "outputs/windows/03_fine_tuning/runs/run_001/10_curvas_fine_tuning.jpg"]},
-    {"key": "dataset_char", "cat": "dataset", "titulo": "Caracterização Visual do Dataset (Train)", "desc": "Amostra representativa de cada uma das 10 classes de felinos no conjunto de treino.", "candidates": ["outputs/windows/01_cnn_scratch/runs/run_001/01_caracterizacao_visual_dataset.jpg", "outputs/windows/01_cnn_scratch/runs/run_001/01_caracterizacao_visual_dataset.png"]},
-    {"key": "aug_demo", "cat": "dataset", "titulo": "Demonstração das Transformações de Data Augmentation", "desc": "Comparação entre imagem original, flip horizontal, rotação (15°), color jitter, crop e translação afim.", "candidates": ["outputs/windows/01_cnn_scratch/runs/run_001/03_demonstracao_transformacoes.jpg", "outputs/windows/01_cnn_scratch/runs/run_001/03_demonstracao_transformacoes.png"]},
-]
+def resolver_ambiente(ambiente_arg: str | None) -> str:
+    if ambiente_arg is not None and str(ambiente_arg).strip():
+        env = str(ambiente_arg).strip().lower()
+    else:
+        env = platform.system().strip().lower()
 
-ESPECIES_TESTE_CNN = [
-    {"especie": "TIGER", "suporte": 26, "acertos": 25, "precisao": 96.2, "recall": 96.2, "f1": 96.2, "confusao": "1 → CARACAL (3,8%)"},
-    {"especie": "SNOW LEOPARD", "suporte": 24, "acertos": 21, "precisao": 95.5, "recall": 87.5, "f1": 91.3, "confusao": "2 → CHEETAH (8,3%), 1 → CLOUDED LEOPARD"},
-    {"especie": "OCELOT", "suporte": 25, "acertos": 25, "precisao": 75.8, "recall": 100.0, "f1": 86.2, "confusao": "0 falsos negativos (recebeu 6 de CLOUDED LEOPARD)"},
-    {"especie": "LIONS", "suporte": 25, "acertos": 21, "precisao": 87.5, "recall": 84.0, "f1": 85.7, "confusao": "4 → PUMA (16,0%)"},
-    {"especie": "CHEETAH", "suporte": 25, "acertos": 19, "precisao": 90.5, "recall": 76.0, "f1": 82.6, "confusao": "3 → JAGUAR (12,0%), 1 → AFRICAN LEOPARD/LIONS/TIGER"},
-    {"especie": "CARACAL", "suporte": 26, "acertos": 20, "precisao": 87.0, "recall": 76.9, "f1": 81.6, "confusao": "5 → PUMA (19,2%), 1 → LIONS (3,8%)"},
-    {"especie": "CLOUDED LEOPARD", "suporte": 25, "acertos": 18, "precisao": 90.0, "recall": 72.0, "f1": 80.0, "confusao": "6 → OCELOT (24,0%), 1 → SNOW LEOPARD (4,0%)"},
-    {"especie": "AFRICAN LEOPARD", "suporte": 26, "acertos": 20, "precisao": 80.0, "recall": 76.9, "f1": 78.4, "confusao": "6 → JAGUAR (23,1%)"},
-    {"especie": "PUMA", "suporte": 26, "acertos": 22, "precisao": 68.8, "recall": 84.6, "f1": 75.9, "confusao": "2 → CARACAL (7,7%), 1 → CLOUDED LEOPARD/LIONS"},
-    {"especie": "JAGUAR", "suporte": 26, "acertos": 19, "precisao": 67.9, "recall": 73.1, "f1": 70.4, "confusao": "4 → AFRICAN LEOPARD (15,4%), 2 → OCELOT, 1 → PUMA"},
-]
+    if env not in AMBIENTES_SUPORTADOS:
+        raise ValueError(
+            f"Ambiente '{env}' não suportado. Valores válidos: {', '.join(AMBIENTES_SUPORTADOS)}."
+        )
+    return env
+
+
+def caminho_saida_padrao(ambiente: str) -> str:
+    return f"relatorios/{ambiente}/relatorio_{ambiente}.html"
+
+
+def construir_json_paths(base_dir: Path, ambiente: str) -> dict[str, Path]:
+    return {
+        "hardware": base_dir / f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/08_metadados_hardware.json",
+        "cnn_tempo": base_dir / f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/06_tempo_treino.json",
+        "cnn_especies": base_dir / f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/07_metricas_por_classe.json",
+        "tl": base_dir / f"outputs/{ambiente}/02_transfer_learning/runs/run_001/09_relatorio_transfer_learning.json",
+        "ft": base_dir / f"outputs/{ambiente}/03_fine_tuning/runs/run_001/10_relatorio_fine_tuning.json",
+        "comparativo": base_dir / f"relatorios/{ambiente}/comparativos/11_relatorio_comparativo_geral.json",
+        "teste_externo": base_dir / f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/12_relatorio_teste_externo_cnn.json",
+    }
+
+
+def construir_chart_specs(ambiente: str, rotulo_env: str) -> list[dict]:
+    return [
+        {
+            "key": "painel_comparativo",
+            "cat": "comparativo",
+            "titulo": f"Painel Comparativo Geral (Validação — {rotulo_env})",
+            "desc": "Acurácia de validação consolidada entre CNN From Scratch, Transfer Learning e Fine-Tuning.",
+            "candidates": [
+                f"relatorios/{ambiente}/comparativos/11_painel_comparativo_geral.png",
+                f"relatorios/{ambiente}/comparativos/11_painel_comparativo_geral.jpg",
+            ],
+        },
+        {
+            "key": "curvas_cnn",
+            "cat": "cnn",
+            "titulo": "CNN From Scratch — Curvas de Perda e Acurácia",
+            "desc": "Evolução da perda (Cross-Entropy) e acurácia (%) ao longo das épocas executadas.",
+            "candidates": [
+                f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/06_curvas_treinamento.png",
+                f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/06_curvas_treinamento.jpg",
+            ],
+        },
+        {
+            "key": "taxa_erro_cnn",
+            "cat": "cnn",
+            "titulo": "CNN From Scratch — Evolução da Taxa de Erro (%)",
+            "desc": "Evolução da taxa de erro (%) em treino e validação por época.",
+            "candidates": [
+                f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/07_grafico_taxa_erro.png",
+                f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/07_grafico_taxa_erro.jpg",
+            ],
+        },
+        {
+            "key": "matrizes_confusao",
+            "cat": "cnn",
+            "titulo": "CNN From Scratch — Matrizes de Confusão (Teste)",
+            "desc": "Contagens absolutas e recall normalizado (%) no conjunto de teste.",
+            "candidates": [
+                f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/07_matrizes_confusao.png",
+                f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/07_matrizes_confusao.jpg",
+            ],
+        },
+        {
+            "key": "metricas_classe",
+            "cat": "cnn",
+            "titulo": "CNN From Scratch — Métricas Detalhadas por Espécie",
+            "desc": "Precisão, Recall e F1-Score (%) por espécie no conjunto de teste.",
+            "candidates": [
+                f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/07_metricas_por_classe.png",
+                f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/07_metricas_por_classe.jpg",
+            ],
+        },
+        {
+            "key": "teste_externo_fig",
+            "cat": "cnn",
+            "titulo": "CNN From Scratch — Teste Externo Padronizado",
+            "desc": "Comparação visual de inferência entre amostras de desenvolvimento e dataset externo padronizado.",
+            "candidates": [
+                f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/12_comparacao_comportamento_cnn.png",
+                f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/12_comparacao_comportamento_cnn.jpg",
+            ],
+        },
+        {
+            "key": "curvas_tl",
+            "cat": "mobilenet",
+            "titulo": "MobileNetV2 (Transfer Learning) — Curvas de Aprendizado",
+            "desc": "Backbone congelado; evolução da perda e da acurácia de validação.",
+            "candidates": [
+                f"outputs/{ambiente}/02_transfer_learning/runs/run_001/09_curvas_transfer_learning.png",
+                f"outputs/{ambiente}/02_transfer_learning/runs/run_001/09_curvas_transfer_learning.jpg",
+            ],
+        },
+        {
+            "key": "curvas_ft",
+            "cat": "mobilenet",
+            "titulo": "MobileNetV2 (Fine-Tuning) — Curvas de Aprendizado",
+            "desc": "Descongelamento de features[14:]; evolução da perda e da acurácia de validação.",
+            "candidates": [
+                f"outputs/{ambiente}/03_fine_tuning/runs/run_001/10_curvas_fine_tuning.png",
+                f"outputs/{ambiente}/03_fine_tuning/runs/run_001/10_curvas_fine_tuning.jpg",
+            ],
+        },
+        {
+            "key": "dataset_char",
+            "cat": "dataset",
+            "titulo": "Caracterização Visual do Dataset (Train)",
+            "desc": "Amostra representativa de cada espécie de felino no conjunto de treino.",
+            "candidates": [
+                f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/01_caracterizacao_visual_dataset.png",
+                f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/01_caracterizacao_visual_dataset.jpg",
+            ],
+        },
+        {
+            "key": "aug_demo",
+            "cat": "dataset",
+            "titulo": "Demonstração das Transformações de Data Augmentation",
+            "desc": "Comparação entre imagem original, flip horizontal, rotação (15°), color jitter, crop e translação afim.",
+            "candidates": [
+                f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/03_demonstracao_transformacoes.png",
+                f"outputs/{ambiente}/01_cnn_scratch/runs/run_001/03_demonstracao_transformacoes.jpg",
+            ],
+        },
+    ]
 
 
 def fmt_ptbr(valor: float, decimais: int = 2, sinal: bool = False) -> str:
@@ -57,31 +157,115 @@ def caminho_relativo_html(base_dir: Path, destino_html: Path, alvo_rel: str) -> 
     return Path(os.path.relpath(alvo_abs, start=pasta_html)).as_posix()
 
 
-def carregar_jsons(base_dir: Path) -> dict:
+def exigir_campos(obj: dict, campos: list[str], origem: str) -> None:
+    faltantes = [c for c in campos if c not in obj or obj[c] is None]
+    if faltantes:
+        raise KeyError(
+            f"Campos obrigatórios ausentes ou nulos em '{origem}': {', '.join(faltantes)}."
+        )
+
+
+def carregar_jsons(base_dir: Path, json_paths: dict[str, Path]) -> dict:
     dados = {}
-    for chave, caminho in JSON_PATHS.items():
+    for chave, caminho in json_paths.items():
         if not caminho.exists():
             raise FileNotFoundError(f"Arquivo JSON obrigatório não encontrado: {caminho}")
         with open(caminho, "r", encoding="utf-8") as f:
             dados[chave] = json.load(f)
+
+    exigir_campos(
+        dados["hardware"],
+        ["sistema_operacional", "versao_so", "arquitetura", "processador", "cpus_disponiveis", "versao_pytorch", "cuda_disponivel"],
+        str(json_paths["hardware"]),
+    )
+    exigir_campos(
+        dados["cnn_tempo"],
+        ["tempo_total_segundos", "tempo_total_minutos", "tempo_medio_por_epoca_segundos", "epocas_executadas", "melhor_acuracia_validacao_pct"],
+        str(json_paths["cnn_tempo"]),
+    )
+    if "especies" not in dados["cnn_especies"] or not isinstance(dados["cnn_especies"]["especies"], list) or not dados["cnn_especies"]["especies"]:
+        raise ValueError(
+            f"Lista 'especies' obrigatória ausente ou vazia em '{json_paths['cnn_especies']}'."
+        )
+    for idx, item in enumerate(dados["cnn_especies"]["especies"]):
+        exigir_campos(
+            item,
+            ["especie", "suporte", "acertos", "precisao", "recall", "f1", "confusao"],
+            f"{json_paths['cnn_especies']} -> especies[{idx}]",
+        )
+    exigir_campos(
+        dados["tl"],
+        ["tempo_total_segundos", "tempo_total_minutos", "tempo_medio_por_epoca_segundos", "melhor_acuracia_validacao_pct", "melhor_epoca", "epocas_totais", "learning_rate", "batch_size"],
+        str(json_paths["tl"]),
+    )
+    exigir_campos(
+        dados["ft"],
+        ["tempo_total_segundos", "tempo_total_minutos", "melhor_acuracia_validacao_pct", "melhor_epoca", "epocas_totais", "learning_rate", "batch_size"],
+        str(json_paths["ft"]),
+    )
+    exigir_campos(
+        dados["comparativo"],
+        ["ambiente", "resultados_por_abordagem"],
+        str(json_paths["comparativo"]),
+    )
+    exigir_campos(
+        dados["teste_externo"],
+        ["dataset_externo", "seed", "dispositivo", "modelo", "resultados"],
+        str(json_paths["teste_externo"]),
+    )
     return dados
 
 
-def resolver_graficos(base_dir: Path, destino_html: Path, embutir_base64: bool = True) -> list:
+def resolver_graficos(base_dir: Path, destino_html: Path, chart_specs: list[dict], embutir_base64: bool = True) -> list:
     graficos = []
-    for spec in CHART_SPECS:
+    for spec in chart_specs:
         encontrado = next(((base_dir / rel) for rel in spec["candidates"] if (base_dir / rel).exists()), None)
         caminhos_rel = [caminho_relativo_html(base_dir, destino_html, rel) for rel in spec["candidates"]]
         if encontrado is not None and embutir_base64:
             mime = "image/png" if encontrado.suffix.lower() == ".png" else "image/jpeg"
             b64 = base64.b64encode(encontrado.read_bytes()).decode("ascii")
-            graficos.append({"key": spec["key"], "cat": spec["cat"], "titulo": spec["titulo"], "desc": spec["desc"], "src": f"data:{mime};base64,{b64}", "fallback": caminhos_rel[0], "embutido": True, "caminhoOrigem": encontrado.relative_to(base_dir).as_posix()})
+            graficos.append({
+                "key": spec["key"],
+                "cat": spec["cat"],
+                "titulo": spec["titulo"],
+                "desc": spec["desc"],
+                "src": f"data:{mime};base64,{b64}",
+                "fallback": caminhos_rel[0],
+                "embutido": True,
+                "caminhoOrigem": encontrado.relative_to(base_dir).as_posix(),
+            })
         elif encontrado is not None:
             rel_ok = encontrado.relative_to(base_dir).as_posix()
-            graficos.append({"key": spec["key"], "cat": spec["cat"], "titulo": spec["titulo"], "desc": spec["desc"], "src": caminho_relativo_html(base_dir, destino_html, rel_ok), "fallback": caminhos_rel[1] if len(caminhos_rel) > 1 else caminhos_rel[0], "embutido": False, "caminhoOrigem": rel_ok})
+            graficos.append({
+                "key": spec["key"],
+                "cat": spec["cat"],
+                "titulo": spec["titulo"],
+                "desc": spec["desc"],
+                "src": caminho_relativo_html(base_dir, destino_html, rel_ok),
+                "fallback": caminhos_rel[1] if len(caminhos_rel) > 1 else caminhos_rel[0],
+                "embutido": False,
+                "caminhoOrigem": rel_ok,
+            })
         else:
-            graficos.append({"key": spec["key"], "cat": spec["cat"], "titulo": spec["titulo"], "desc": spec["desc"], "src": caminhos_rel[0], "fallback": caminhos_rel[1] if len(caminhos_rel) > 1 else caminhos_rel[0], "embutido": False, "caminhoOrigem": spec["candidates"][0]})
+            graficos.append({
+                "key": spec["key"],
+                "cat": spec["cat"],
+                "titulo": spec["titulo"],
+                "desc": spec["desc"],
+                "src": caminhos_rel[0],
+                "fallback": caminhos_rel[1] if len(caminhos_rel) > 1 else caminhos_rel[0],
+                "embutido": False,
+                "caminhoOrigem": spec["candidates"][0],
+            })
     return graficos
+
+
+def _extrair_parametro_cnn(cnn_tempo: dict, comp_cnn: dict, chave: str) -> object:
+    if chave in cnn_tempo and cnn_tempo[chave] is not None:
+        return cnn_tempo[chave]
+    if isinstance(comp_cnn, dict) and chave in comp_cnn and comp_cnn[chave] is not None:
+        return comp_cnn[chave]
+    return "N/D"
 
 
 HTML_TEMPLATE = """<!DOCTYPE html>
@@ -89,7 +273,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Relatório Técnico — Ambiente Windows | projeto-cnn-gatitos</title>
+  <title id="pageTitle">Relatório Técnico — Ambiente | projeto-cnn-gatitos</title>
   <style>
     :root {
       --bg: #f4f6f9;
@@ -638,8 +822,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   <div class="topbar-inner">
     <div>
       <div class="eyebrow">PD&I Aplicado · Residência Tecnológica · projeto-cnn-gatitos</div>
-      <h1>Relatório Técnico de Experimentos — Ambiente Windows</h1>
-      <p class="subtitle">Avaliação comparativa entre CNN treinada do zero, Transfer Learning e Fine-Tuning com MobileNetV2 na classificação de dez espécies de felinos</p>
+      <h1 id="mainTitle">Relatório Técnico de Experimentos</h1>
+      <p class="subtitle">Avaliação comparativa entre CNN treinada do zero, Transfer Learning e Fine-Tuning com MobileNetV2 na classificação de espécies de felinos</p>
     </div>
     <div class="env-badge" id="envBadge"></div>
   </div>
@@ -662,7 +846,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <span class="block-tag">BLOCO 01 · ESCOPO E METODOLOGIA</span>
     </div>
 
-    <p>Este documento consolida os experimentos executados no ambiente <strong>Windows</strong> para classificação supervisionada de imagens de <strong>10 espécies de felinos selvagens</strong> (<code>AFRICAN LEOPARD</code>, <code>CARACAL</code>, <code>CHEETAH</code>, <code>CLOUDED LEOPARD</code>, <code>JAGUAR</code>, <code>LIONS</code>, <code>OCELOT</code>, <code>PUMA</code>, <code>SNOW LEOPARD</code> e <code>TIGER</code>). O objetivo técnico é mensurar o ganho de acurácia, a estabilidade de convergência e o custo temporal de execução em CPU ao comparar uma rede convolucional proprietária treinada do zero com estratégias de transferência de aprendizado baseadas em <code>MobileNetV2</code>.</p>
+    <p id="escopoIntro"></p>
 
     <div class="overview-split">
       <div class="overview-panel">
@@ -678,7 +862,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
           </div>
           <div class="spec-row">
             <dt>Balanceamento (train)</dt>
-            <dd><em>Data augmentation</em> offline até <strong>1.000 imagens/classe</strong> (10.000 imagens): flip horizontal, rotação (±15°), <em>color jitter</em>, <em>random resized crop</em> e translação afim (<code>03_data_augmentation.py</code>)</dd>
+            <dd><em>Data augmentation</em> offline até <strong>1.000 imagens/classe</strong>: flip horizontal, rotação (±15°), <em>color jitter</em>, <em>random resized crop</em> e translação afim (<code>03_data_augmentation.py</code>)</dd>
           </div>
           <div class="spec-row">
             <dt>Pré-processamento</dt>
@@ -688,7 +872,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       </div>
 
       <div class="overview-panel">
-        <h3>Ambiente Computacional Auditado (Windows)</h3>
+        <h3 id="hwPanelTitle">Ambiente Computacional Auditado</h3>
         <dl class="spec-list" id="hwList"></dl>
       </div>
     </div>
@@ -772,10 +956,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     </div>
 
     <h3>2.2. Desempenho por Espécie no Conjunto de Teste — CNN From Scratch</h3>
-    <p>A avaliação detalhada no conjunto de teste (<code>dados_reorganizados/test</code>, <strong>256 imagens</strong>) foi executada por <code>07_avaliar_modelo.py</code> sobre <code>melhor_modelo.pt</code>. Os valores abaixo refletem as saídas de <code>07_matrizes_confusao</code> e <code>07_metricas_por_classe</code>.</p>
+    <p id="descEspecies"></p>
 
     <div class="table-controls">
-      <input type="text" id="filtroEspecie" placeholder="Filtrar espécie (ex.: TIGER, JAGUAR)..." aria-label="Filtrar espécie" />
+      <input type="text" id="filtroEspecie" placeholder="Filtrar espécie ou confusão..." aria-label="Filtrar espécie" />
       <span style="font-size:0.83rem; color:var(--text-muted);">Clique nos cabeçalhos das colunas para ordenar</span>
     </div>
 
@@ -819,12 +1003,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     <h3>2.4. Evidências Visuais Originais do Experimento</h3>
     <p>Selecione uma etapa experimental nas abas abaixo para inspecionar os gráficos correspondentes ou clique sobre qualquer figura para ampliá-la.</p>
 
-    <div class="tabs" role="tablist">
-      <button class="tab-btn active" data-cat="comparativo">Comparativo Geral (1)</button>
-      <button class="tab-btn" data-cat="cnn">CNN From Scratch (5)</button>
-      <button class="tab-btn" data-cat="mobilenet">MobileNetV2 TL & FT (2)</button>
-      <button class="tab-btn" data-cat="dataset">Dataset & Augmentation (2)</button>
-    </div>
+    <div class="tabs" role="tablist" id="categoryTabs"></div>
 
     <div class="tab-meta" id="tabMeta"></div>
     <div class="carousel-shell" id="carouselShell">
@@ -846,42 +1025,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <span class="block-tag">BLOCO 03 · INTERPRETAÇÃO BASEADA EM EVIDÊNCIAS</span>
     </div>
 
-    <div class="analysis-stack">
-      <article class="analysis-item">
-        <h3>3.1. Salto de Capacidade Representacional com MobileNetV2</h3>
-        <p>A substituição da CNN rasa de 3 blocos (<code>73,95%</code> de acurácia máxima de validação) pelo backbone pré-treinado <code>MobileNetV2</code> elevou a acurácia de validação em <strong>+16,39 pontos percentuais</strong> no Transfer Learning (<code>90,34%</code>, ganho relativo de <code>+22,16%</code>) e em <strong>+21,01 pontos percentuais</strong> no Fine-Tuning (<code>94,96%</code>, ganho relativo de <code>+28,41%</code>).</p>
-        <p>Esse comportamento confirma que filtros convolucionais pré-treinados em larga escala capturam texturas de pelagem, padrões de manchas e geometria facial de felinos de forma substancialmente mais discriminativa do que uma arquitetura treinada do zero com resolução <code>128 × 128</code>.</p>
-      </article>
-
-      <article class="analysis-item">
-        <h3>3.2. Dinâmica de Convergência e Overfitting</h3>
-        <ul class="clean-list">
-          <li><strong>CNN From Scratch:</strong> A curva de treino caiu continuamente até ~16,7% de erro na época 13, enquanto a perda de validação atingiu o mínimo na <strong>época 10</strong> (<code>06_curvas_treinamento</code>) e passou a oscilar acima desse patamar, acionando o <em>early stopping</em> (paciência 3) na época 13.</li>
-          <li><strong>Transfer Learning:</strong> Atingiu o pico de validação (<code>90,34%</code>) já na <strong>época 5</strong>, estabilizando próximo a 89,5% até a época 10 sem divergência acentuada entre treino e validação.</li>
-          <li><strong>Fine-Tuning:</strong> O descongelamento de <code>features[14:]</code> com <code>lr = 0.0001</code> permitiu ajuste fino progressivo até a <strong>época 10</strong> (<code>94,96%</code>), mesmo com a acurácia de treino aproximando-se de 99,5% e leve elevação da perda de validação após a época 4.</li>
-        </ul>
-      </article>
-
-      <article class="analysis-item">
-        <h3>3.3. Custo Computacional em CPU (Windows)</h3>
-        <p>Embora o <code>MobileNetV2</code> possua maior profundidade computacional que a CNN de 3 blocos, o tempo total de treinamento das três abordagens permaneceu na mesma ordem de grandeza (entre <strong>24,14 min</strong> e <strong>26,46 min</strong>):</p>
-        <ul class="clean-list">
-          <li>A CNN do zero teve o menor custo por época (<strong>115,93 s/época</strong>), mas exigiu 13 épocas (total <code>25,12 min</code>).</li>
-          <li>O Transfer Learning consumiu <strong>144,85 s/época</strong> (+24,9% por época frente à CNN), mas concluiu em 10 épocas (<code>24,14 min</code> — menor tempo total).</li>
-          <li>O Fine-Tuning consumiu <strong>158,79 s/época</strong> (derivado de <code>1.587,89 s / 10 épocas</code>, +9,6% por época sobre o TL devido à retropropagação nos blocos <code>features[14:]</code>), totalizando <code>26,46 min</code>.</li>
-        </ul>
-      </article>
-
-      <article class="analysis-item">
-        <h3>3.4. Padrões de Confusão por Espécie e Generalização Externa</h3>
-        <p>Na matriz de confusão do conjunto de teste da CNN (<code>208/256</code> acertos = <strong>81,25%</strong> de acurácia global em teste), os erros concentram-se em espécies com morfologia ou padrão de manchas semelhante:</p>
-        <ul class="clean-list">
-          <li><strong>Par <code>AFRICAN LEOPARD</code> ↔ <code>JAGUAR</code>:</strong> 6 leopardos africanos (23,1%) foram classificados como <code>JAGUAR</code>, e 4 onças-pintadas (15,4%) foram classificadas como <code>AFRICAN LEOPARD</code>.</li>
-          <li><strong>Par <code>CLOUDED LEOPARD</code> → <code>OCELOT</code>:</strong> 6 amostras de <code>CLOUDED LEOPARD</code> (24,0%) foram preditas como <code>OCELOT</code>, reduzindo a precisão de <code>OCELOT</code> para 75,8% apesar de seu recall de 100,0%.</li>
-          <li><strong>Grupo <code>CARACAL</code> / <code>LIONS</code> / <code>PUMA</code>:</strong> Pelagens uniformes sem rosetas geraram confusões cruzadas (5 <code>CARACAL</code> e 4 <code>LIONS</code> preditos como <code>PUMA</code>).</li>
-        </ul>
-      </article>
-    </div>
+    <div class="analysis-stack" id="analysisStack"></div>
 
     <div class="callout warn">
       <strong>Nota de Auditoria sobre o Teste Externo (<code>cougar</code> vs. <code>PUMA</code>):</strong> No JSON <code>12_relatorio_teste_externo_cnn.json</code>, duas imagens externas rotuladas como <code>cougar</code> (<code>Image_22.jpg</code> e <code>Image_13.jpg</code>) foram preditas pelo modelo como <code>PUMA</code> (confianças de <code>92,48%</code> e <code>51,03%</code>). Como o script <code>12_teste_externo_cnn.py</code> verifica compatibilidade por igualdade literal de strings (<code>classe_real.casefold() in classes_compativeis</code>), essas duas amostras foram marcadas como <code>classes_compativeis: false</code> e excluídas do cálculo da acurácia externa (<code>2/3 = 66,67%</code>). Biologicamente, <em>cougar</em> e <em>puma</em> designam a mesma espécie (<em>Puma concolor</em>), o que indica acerto semântico nas duas amostras.
@@ -894,55 +1038,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <span class="block-tag">BLOCO 04 · ACHADOS E DELIMITAÇÕES</span>
     </div>
 
-    <div class="overview-split">
-      <div class="overview-panel">
-        <h3>Principais Descobertas Sustentadas pelos Dados</h3>
-        <dl class="spec-list">
-          <div class="spec-row">
-            <dt>Desempenho / custo</dt>
-            <dd>O <strong>MobileNetV2 com Fine-Tuning</strong> atingiu <strong>94,96%</strong> de acurácia de validação na época 10 (<strong>+21,01 p.p.</strong> vs. CNN do zero), com acréscimo de apenas <strong>1,34 min</strong> (<code>+5,36%</code>) no tempo total em CPU.</dd>
-          </div>
-          <div class="spec-row">
-            <dt>Transfer Learning</dt>
-            <dd>Com backbone congelado, entregou <strong>90,34%</strong> de acurácia de validação em <strong>24,14 min</strong> (menor tempo total), atingindo o pico logo na época 5.</dd>
-          </div>
-          <div class="spec-row">
-            <dt>CNN do zero (3 blocos)</dt>
-            <dd>Alcançou <code>73,95%</code> na validação e <code>81,25%</code> no split <code>test</code>, com confusões recorrentes entre felinos de rosetas (<code>JAGUAR</code> vs. <code>AFRICAN LEOPARD</code>) e de pelagem lisa (<code>PUMA</code> vs. <code>CARACAL</code> / <code>LIONS</code>).</dd>
-          </div>
-        </dl>
-      </div>
+    <div class="overview-split" id="conclusaoSplit"></div>
 
-      <div class="overview-panel">
-        <h3>Escopo e Delimitações Metodológicas</h3>
-        <dl class="spec-list">
-          <div class="spec-row">
-            <dt>Cobertura em <code>test</code></dt>
-            <dd>A avaliação final no conjunto <code>test</code> (<code>07_avaliar_modelo.py</code>) corresponde à arquitetura CNN de referência; o comparativo entre as três abordagens baseia-se no split estratificado de validação (<code>10%</code>).</dd>
-          </div>
-          <div class="spec-row">
-            <dt>Critério externo</dt>
-            <dd>O ensaio externo (<code>12_teste_externo_cnn.py</code>) utiliza 5 amostras por origem (<code>seed = 42</code>) e valida compatibilidade por igualdade literal de strings, sem equivalência taxonômica entre <code>cougar</code> e <code>PUMA</code>.</dd>
-          </div>
-          <div class="spec-row">
-            <dt>Recorte operacional</dt>
-            <dd>Todos os tempos e métricas auditados neste documento refletem exclusivamente a execução em CPU no ambiente <strong>Windows</strong> (<code>8 CPUs lógicas</code>, PyTorch <code>2.15.0+cpu</code>).</dd>
-          </div>
-        </dl>
-      </div>
-    </div>
-
-    <div class="callout">
-      <strong>Regeneração Reprodutível:</strong> Este documento foi gerado automaticamente por <code>scripts_documentacao/gerar_relatorio_windows.py</code> a partir dos JSONs e evidências visuais originais de <code>outputs/windows/</code> e <code>relatorios/windows/</code>. Para atualizar o HTML após novos experimentos Windows, execute <code>python scripts_documentacao/gerar_relatorio_windows.py</code> na raiz do projeto.
-    </div>
+    <div class="callout" id="regenCallout"></div>
   </section>
 
 </main>
 
-<footer class="doc-footer">
-  <span>projeto-cnn-gatitos · Relatório Técnico Windows (Gerado automaticamente a partir dos dados originais)</span>
-  <span>Fontes: <code>outputs/windows/</code> e <code>relatorios/windows/</code></span>
-</footer>
+<footer class="doc-footer" id="docFooter"></footer>
 
 <div class="modal" id="imgModal" role="dialog" aria-modal="true" aria-label="Visualização ampliada">
   <img id="modalImg" src="" alt="Gráfico ampliado" />
@@ -951,18 +1054,51 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <script>
   const DATA = /*__REPORT_DATA_JSON__*/;
 
-  const CAT_DESCRIPTIONS = {
-    comparativo: "Etapa consolidada: visão comparativa da acurácia de validação entre as três arquiteturas avaliadas no ambiente Windows.",
-    cnn: "Etapa CNN From Scratch: evolução de perda, taxa de erro, matrizes de confusão, métricas por espécie e teste externo padronizado.",
-    mobilenet: "Etapa MobileNetV2: curvas de treino e validação para Transfer Learning (backbone congelado) e Fine-Tuning (features[14:]).",
-    dataset: "Etapa de Dados: caracterização visual das 10 classes e demonstração das transformações aplicadas no data augmentation."
-  };
+  const CAT_CONFIG = [
+    {
+      cat: "comparativo",
+      label: "Comparativo Geral",
+      desc: () => `Etapa consolidada: visão comparativa da acurácia de validação entre as três arquiteturas avaliadas no ambiente ${DATA.rotuloAmbiente}.`
+    },
+    {
+      cat: "cnn",
+      label: "CNN From Scratch",
+      desc: () => "Etapa CNN From Scratch: evolução de perda, taxa de erro, matrizes de confusão, métricas por espécie e teste externo padronizado."
+    },
+    {
+      cat: "mobilenet",
+      label: "MobileNetV2 TL & FT",
+      desc: () => "Etapa MobileNetV2: curvas de treino e validação para Transfer Learning (backbone congelado) e Fine-Tuning (features[14:])."
+    },
+    {
+      cat: "dataset",
+      label: "Dataset & Augmentation",
+      desc: () => "Etapa de Dados: caracterização visual das classes e demonstração das transformações aplicadas no data augmentation."
+    }
+  ];
 
-  let activeCat = "comparativo";
+  let activeCat = CAT_CONFIG[0].cat;
   let slideIndex = 0;
 
   function getFilteredCharts(cat) {
     return DATA.graficos.filter(g => g.cat === cat);
+  }
+
+  function renderCategoryTabs() {
+    const tabsEl = document.getElementById("categoryTabs");
+    tabsEl.innerHTML = CAT_CONFIG.map(cfg => {
+      const count = getFilteredCharts(cfg.cat).length;
+      const isActive = cfg.cat === activeCat;
+      return `<button type="button" class="tab-btn ${isActive ? "active" : ""}" data-cat="${cfg.cat}">${cfg.label} (${count})</button>`;
+    }).join("");
+
+    tabsEl.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        tabsEl.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        applyCategoryFilter(btn.getAttribute("data-cat"));
+      });
+    });
   }
 
   function renderCarouselSlide() {
@@ -972,7 +1108,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     const prevBtn = document.getElementById("prevSlideBtn");
     const nextBtn = document.getElementById("nextSlideBtn");
     const dotsEl = document.getElementById("carouselDots");
-    const desc = CAT_DESCRIPTIONS[activeCat] || "";
+    const cfg = CAT_CONFIG.find(c => c.cat === activeCat);
+    const desc = cfg ? cfg.desc() : "";
 
     if (!items.length) {
       grid.innerHTML = `<div class="img-fallback">Nenhuma figura nesta categoria.</div>`;
@@ -1050,17 +1187,27 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     return `${num < 0 ? "-" : prefix}${absStr}`;
   }
 
+  function renderHeaderAndIntro() {
+    document.title = `Relatório Técnico — Ambiente ${DATA.rotuloAmbiente} | projeto-cnn-gatitos`;
+    document.getElementById("mainTitle").textContent = `Relatório Técnico de Experimentos — Ambiente ${DATA.rotuloAmbiente}`;
+    document.getElementById("hwPanelTitle").textContent = `Ambiente Computacional Auditado (${DATA.rotuloAmbiente})`;
+
+    const especiesTxt = DATA.especiesTesteCNN.map(e => `<code>${e.especie}</code>`).join(", ");
+    document.getElementById("escopoIntro").innerHTML =
+      `Este documento consolida os experimentos executados no ambiente <strong>${DATA.rotuloAmbiente}</strong> para classificação supervisionada de imagens de <strong>${DATA.especiesTesteCNN.length} espécies de felinos selvagens</strong> (${especiesTxt}). O objetivo técnico é mensurar o ganho de acurácia, a estabilidade de convergência e o custo temporal de execução ao comparar uma rede convolucional proprietária treinada do zero com estratégias de transferência de aprendizado baseadas em <code>MobileNetV2</code>.`;
+  }
+
   function renderHardware() {
     const hw = DATA.hardware;
     const gpuTxt = hw.cuda_disponivel ? `${hw.gpu_nome} (CUDA ativo)` : `${hw.gpu_nome} (cuda_disponivel = false)`;
     document.getElementById("envBadge").textContent =
-      `${hw.sistema_operacional} ${hw.versao_so} · CPU (${hw.cpus_disponiveis} núcleos) · PyTorch ${hw.versao_pytorch}`;
+      `${hw.sistema_operacional} ${hw.versao_so} · ${hw.cpus_disponiveis} núcleos · PyTorch ${hw.versao_pytorch}`;
 
     document.getElementById("hwList").innerHTML = `
       <div class="spec-row"><dt>Sistema Operacional</dt><dd>${hw.sistema_operacional} ${hw.versao_so} (<code>${hw.arquitetura}</code>)</dd></div>
       <div class="spec-row"><dt>Processador</dt><dd><code>${hw.processador}</code> (${formatPtBr(hw.cpus_disponiveis, 0)} CPUs lógicas)</dd></div>
       <div class="spec-row"><dt>Framework</dt><dd>PyTorch <code>${hw.versao_pytorch}</code> · ${gpuTxt}</dd></div>
-      <div class="spec-row"><dt>DataLoader</dt><dd><code>batch_size = 32</code>, <code>num_workers = 0</code> (<code>04_carregamento_dataset.py</code>)</dd></div>
+      <div class="spec-row"><dt>DataLoader</dt><dd><code>batch_size = ${DATA.abordagens[0].batchSize}</code> (<code>04_carregamento_dataset.py</code>)</dd></div>
       <div class="spec-row"><dt>Fonte auditada</dt><dd><code>08_metadados_hardware.json</code></dd></div>
     `;
   }
@@ -1086,7 +1233,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <td class="num"><code>${a.lr}</code></td>
         <td class="num">${formatPtBr(a.tempoSeg, 2)}</td>
         <td class="num">${formatPtBr(a.tempoMin, 2)}</td>
-        <td class="num">${a.tempoEpoca !== null ? formatPtBr(a.tempoEpoca, 2) : 'N/D'}</td>
+        <td class="num">${a.tempoEpoca !== null && a.tempoEpoca !== undefined ? formatPtBr(a.tempoEpoca, 2) : 'N/D'}</td>
       </tr>
     `).join("");
   }
@@ -1094,8 +1241,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   function renderBarChart(mode = "acc") {
     const configs = {
       acc: { key: "accVal", max: 100, suffix: "%" },
-      tempo_total: { key: "tempoMin", max: 30, suffix: " min" },
-      tempo_epoca: { key: "tempoEpoca", max: 180, suffix: " s" }
+      tempo_total: { key: "tempoMin", max: Math.max(30, ...DATA.abordagens.map(a => Number(a.tempoMin || 0))), suffix: " min" },
+      tempo_epoca: { key: "tempoEpoca", max: Math.max(180, ...DATA.abordagens.map(a => Number(a.tempoEpoca || 0))), suffix: " s" }
     };
     const cfg = configs[mode];
     document.getElementById("dynamicBarChart").innerHTML = DATA.abordagens.map(a => {
@@ -1117,6 +1264,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   let sortAsc = false;
 
   function renderEspecies() {
+    const meta = DATA.testeEspeciesMeta;
+    document.getElementById("descEspecies").innerHTML =
+      `A avaliação detalhada no conjunto de teste (<code>dados_reorganizados/test</code>, <strong>${formatPtBr(meta.total_imagens, 0)} imagens</strong>) foi executada por <code>07_avaliar_modelo.py</code> sobre <code>melhor_modelo.pt</code>. Os valores abaixo são carregados de <code>07_metricas_por_classe.json</code> e refletem as saídas de <code>07_matrizes_confusao</code> e <code>07_metricas_por_classe</code>.`;
+
     const query = document.getElementById("filtroEspecie").value.trim().toLowerCase();
     const rows = DATA.especiesTesteCNN
       .filter(r => r.especie.toLowerCase().includes(query) || r.confusao.toLowerCase().includes(query))
@@ -1165,8 +1316,98 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     }).join("");
   }
 
-  function renderFigures() {
-    applyCategoryFilter(activeCat);
+  function renderAnaliseEConclusao() {
+    const cnn = DATA.abordagens[0];
+    const tl = DATA.abordagens[1];
+    const ft = DATA.abordagens[2];
+    const melhor = [...DATA.abordagens].sort((a, b) => b.accVal - a.accVal)[0];
+    const rapido = [...DATA.abordagens].sort((a, b) => a.tempoMin - b.tempoMin)[0];
+    const ganhoMelhor = (melhor.accVal - cnn.accVal).toFixed(2);
+    const ganhoRelMelhor = cnn.accVal > 0 ? (((melhor.accVal - cnn.accVal) / cnn.accVal) * 100).toFixed(2) : "0.00";
+    const ganhoTl = (tl.accVal - cnn.accVal).toFixed(2);
+    const ganhoRelTl = cnn.accVal > 0 ? (((tl.accVal - cnn.accVal) / cnn.accVal) * 100).toFixed(2) : "0.00";
+    const diffTempoPct = cnn.tempoMin > 0 ? (((ft.tempoMin - cnn.tempoMin) / cnn.tempoMin) * 100).toFixed(2) : "0.00";
+    const diffTempoMin = (ft.tempoMin - cnn.tempoMin).toFixed(2);
+
+    document.getElementById("analysisStack").innerHTML = `
+      <article class="analysis-item">
+        <h3>3.1. Salto de Capacidade Representacional com MobileNetV2</h3>
+        <p>A substituição da CNN rasa de 3 blocos (<code>${formatPtBr(cnn.accVal, 2)}%</code> de acurácia máxima de validação) pelo backbone pré-treinado <code>MobileNetV2</code> elevou a acurácia de validação em <strong>${formatPtBr(ganhoTl, 2, true)} pontos percentuais</strong> no Transfer Learning (<code>${formatPtBr(tl.accVal, 2)}%</code>, ganho relativo de <code>${formatPtBr(ganhoRelTl, 2, true)}%</code>) e em <strong>${formatPtBr(ganhoMelhor, 2, true)} pontos percentuais</strong> no Fine-Tuning (<code>${formatPtBr(melhor.accVal, 2)}%</code>, ganho relativo de <code>${formatPtBr(ganhoRelMelhor, 2, true)}%</code>).</p>
+        <p>Esse comportamento confirma que filtros convolucionais pré-treinados em larga escala capturam texturas de pelagem, padrões de manchas e geometria facial de felinos de forma substancialmente mais discriminativa do que uma arquitetura treinada do zero com resolução <code>128 × 128</code>.</p>
+      </article>
+
+      <article class="analysis-item">
+        <h3>3.2. Dinâmica de Convergência e Overfitting</h3>
+        <ul class="clean-list">
+          <li><strong>CNN From Scratch:</strong> Executou <code>${cnn.epocasExec}</code> épocas (melhor época registrada no JSON: <code>${cnn.melhorEpoca}</code>; curva em <code>06_curvas_treinamento</code>).</li>
+          <li><strong>Transfer Learning:</strong> Atingiu o pico de validação (<code>${formatPtBr(tl.accVal, 2)}%</code>) na <strong>época ${tl.melhorEpoca}</strong> de <code>${tl.epocasExec}</code> épocas.</li>
+          <li><strong>Fine-Tuning:</strong> O descongelamento de <code>features[14:]</code> com <code>lr = ${ft.lr}</code> atingiu o pico de validação (<code>${formatPtBr(ft.accVal, 2)}%</code>) na <strong>época ${ft.melhorEpoca}</strong> de <code>${ft.epocasExec}</code> épocas.</li>
+        </ul>
+      </article>
+
+      <article class="analysis-item">
+        <h3>3.3. Custo Computacional (${DATA.rotuloAmbiente})</h3>
+        <p>Os tempos consolidados das três abordagens em <strong>${DATA.rotuloAmbiente}</strong> foram:</p>
+        <ul class="clean-list">
+          <li><strong>CNN From Scratch:</strong> <code>${formatPtBr(cnn.tempoEpoca, 2)} s/época</code> em <code>${cnn.epocasExec}</code> épocas (total <code>${formatPtBr(cnn.tempoMin, 2)} min</code>).</li>
+          <li><strong>Transfer Learning:</strong> <code>${formatPtBr(tl.tempoEpoca, 2)} s/época</code> em <code>${tl.epocasExec}</code> épocas (total <code>${formatPtBr(tl.tempoMin, 2)} min</code>).</li>
+          <li><strong>Fine-Tuning:</strong> <code>${formatPtBr(ft.tempoEpoca, 2)} s/época</code> em <code>${ft.epocasExec}</code> épocas (total <code>${formatPtBr(ft.tempoMin, 2)} min</code>).</li>
+        </ul>
+      </article>
+
+      <article class="analysis-item">
+        <h3>3.4. Padrões de Confusão por Espécie e Generalização Externa</h3>
+        <p>Na avaliação em teste da CNN (<code>${formatPtBr(DATA.testeEspeciesMeta.total_acertos, 0)}/${formatPtBr(DATA.testeEspeciesMeta.total_imagens, 0)}</code> acertos = <strong>${formatPtBr(DATA.testeEspeciesMeta.acuracia_teste_pct, 2)}%</strong>), o desempenho detalhado por espécie está consolidado na tabela da seção 2.2 a partir de <code>07_metricas_por_classe.json</code>.</p>
+      </article>
+    `;
+
+    const hw = DATA.hardware;
+    const gpuResumo = hw.cuda_disponivel ? `${hw.gpu_nome}` : `${hw.cpus_disponiveis} CPUs lógicas`;
+    document.getElementById("conclusaoSplit").innerHTML = `
+      <div class="overview-panel">
+        <h3>Principais Descobertas Sustentadas pelos Dados</h3>
+        <dl class="spec-list">
+          <div class="spec-row">
+            <dt>Maior acurácia</dt>
+            <dd><strong>${melhor.modelo}</strong> atingiu <strong>${formatPtBr(melhor.accVal, 2)}%</strong> de acurácia de validação na época ${melhor.melhorEpoca} (<strong>${formatPtBr(ganhoMelhor, 2, true)} p.p.</strong> vs. CNN do zero), com variação de <strong>${formatPtBr(diffTempoMin, 2, true)} min</strong> (<code>${formatPtBr(diffTempoPct, 2, true)}%</code>) no tempo total frente à CNN.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>Menor tempo total</dt>
+            <dd><strong>${rapido.nome}</strong> registrou o menor tempo total de execução em <strong>${formatPtBr(rapido.tempoMin, 2)} min</strong>, atingindo <strong>${formatPtBr(tl.accVal, 2)}%</strong> de validação na época ${tl.melhorEpoca}.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>CNN do zero (3 blocos)</dt>
+            <dd>Alcançou <code>${formatPtBr(cnn.accVal, 2)}%</code> na validação e <code>${formatPtBr(DATA.testeEspeciesMeta.acuracia_teste_pct, 2)}%</code> no split <code>test</code> (${DATA.especiesTesteCNN.length} espécies avaliadas).</dd>
+          </div>
+        </dl>
+      </div>
+
+      <div class="overview-panel">
+        <h3>Escopo e Delimitações Metodológicas</h3>
+        <dl class="spec-list">
+          <div class="spec-row">
+            <dt>Cobertura em <code>test</code></dt>
+            <dd>A avaliação final no conjunto <code>test</code> (<code>07_avaliar_modelo.py</code>) corresponde à arquitetura CNN de referência; o comparativo entre as três abordagens baseia-se no split estratificado de validação.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>Critério externo</dt>
+            <dd>O ensaio externo (<code>12_teste_externo_cnn.py</code>) utiliza <code>seed = ${DATA.testeExternoMeta.seed}</code> e valida compatibilidade por igualdade literal de strings.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>Recorte operacional</dt>
+            <dd>Todos os tempos e métricas auditados neste documento refletem a execução no ambiente <strong>${DATA.rotuloAmbiente}</strong> (${gpuResumo}, PyTorch <code>${hw.versao_pytorch}</code>).</dd>
+          </div>
+        </dl>
+      </div>
+    `;
+
+    document.getElementById("regenCallout").innerHTML =
+      `<strong>Regeneração Reprodutível:</strong> Este documento foi gerado automaticamente por <code>scripts_documentacao/gerar_relatorio.py</code> a partir dos JSONs e evidências visuais originais de <code>outputs/${DATA.ambiente}/</code> e <code>relatorios/${DATA.ambiente}/</code>. Para atualizar o HTML após novos experimentos, execute <code>python scripts_documentacao/gerar_relatorio.py --ambiente ${DATA.ambiente}</code> na raiz do projeto.`;
+
+    document.getElementById("docFooter").innerHTML = `
+      <span>projeto-cnn-gatitos · Relatório Técnico ${DATA.rotuloAmbiente} (Gerado automaticamente a partir dos dados originais)</span>
+      <span>Fontes: <code>outputs/${DATA.ambiente}/</code> e <code>relatorios/${DATA.ambiente}/</code></span>
+    `;
   }
 
   document.getElementById("prevSlideBtn").addEventListener("click", () => {
@@ -1205,7 +1446,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     imgEl.parentElement.innerHTML = `
       <div class="img-fallback">
         Arquivo visual esperado em:<br/><code>${origin}</code><br/>
-        <small>Mantenha a árvore do projeto ou execute <code>python scripts_documentacao/gerar_relatorio_windows.py</code>.</small>
+        <small>Mantenha a árvore do projeto ou execute <code>python scripts_documentacao/gerar_relatorio.py --ambiente ${DATA.ambiente}</code>.</small>
       </div>
     `;
   }
@@ -1228,14 +1469,6 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     });
   });
 
-  document.querySelectorAll(".tab-btn").forEach(btn => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-      applyCategoryFilter(btn.getAttribute("data-cat"));
-    });
-  });
-
   document.getElementById("imgModal").addEventListener("click", e => {
     if (e.target.id === "imgModal") e.currentTarget.classList.remove("open");
   });
@@ -1252,62 +1485,214 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     });
   });
 
+  renderHeaderAndIntro();
   renderHardware();
   renderKPIs();
   renderAbordagens();
   renderBarChart("acc");
   renderEspecies();
   renderExterno();
-  renderFigures();
+  renderAnaliseEConclusao();
+  renderCategoryTabs();
+  applyCategoryFilter(activeCat);
 </script>
 </body>
 </html>
 """
 
 
-def montar_payload(dados_json: dict, graficos: list) -> dict:
-    hw, cnn, tl, ft, comp, ext = dados_json["hardware"], dados_json["cnn_tempo"], dados_json["tl"], dados_json["ft"], dados_json["comparativo"], dados_json["teste_externo"]
-    ft_epocas = ft.get("epocas_totais", 10)
-    ft_media = ft.get("tempo_medio_por_epoca_segundos") or round(ft["tempo_total_segundos"] / ft_epocas, 2)
+def montar_payload(dados_json: dict, graficos: list, ambiente: str) -> dict:
+    hw = dados_json["hardware"]
+    cnn = dados_json["cnn_tempo"]
+    esp_json = dados_json["cnn_especies"]
+    tl = dados_json["tl"]
+    ft = dados_json["ft"]
+    comp = dados_json["comparativo"]
+    ext = dados_json["teste_externo"]
+
+    rotulo_env = ambiente.upper() if ambiente == "linux" else ambiente.capitalize()
+    resultados_comp = comp.get("resultados_por_abordagem", {})
+    comp_cnn = resultados_comp.get("CNN From Scratch", {}) if isinstance(resultados_comp, dict) else {}
+
+    cnn_melhor_epoca = _extrair_parametro_cnn(cnn, comp_cnn, "melhor_epoca")
+    cnn_lr = _extrair_parametro_cnn(cnn, comp_cnn, "learning_rate")
+    cnn_batch = _extrair_parametro_cnn(cnn, comp_cnn, "batch_size")
+
+    ft_epocas = ft["epocas_totais"]
+    ft_media = ft.get("tempo_medio_por_epoca_segundos")
+    if ft_media is None:
+        ft_media = round(ft["tempo_total_segundos"] / ft_epocas, 2) if ft_epocas else 0.0
+
     abordagens = [
-        {"nome": "CNN From Scratch", "modelo": "CNNClassificadorGatos (3 blocos)", "accVal": cnn["melhor_acuracia_validacao_pct"], "melhorEpoca": 10, "epocasExec": cnn["epocas_executadas"], "lr": "0.001 (ReduceLROnPlateau)", "batchSize": 32, "tempoSeg": cnn["tempo_total_segundos"], "tempoMin": cnn["tempo_total_minutos"], "tempoEpoca": cnn["tempo_medio_por_epoca_segundos"], "cor": "#1f77b4"},
-        {"nome": "Transfer Learning", "modelo": tl.get("modelo", "MobileNetV2 - Transfer Learning"), "accVal": tl["melhor_acuracia_validacao_pct"], "melhorEpoca": tl["melhor_epoca"], "epocasExec": tl["epocas_totais"], "lr": str(tl["learning_rate"]), "batchSize": tl["batch_size"], "tempoSeg": tl["tempo_total_segundos"], "tempoMin": tl["tempo_total_minutos"], "tempoEpoca": tl["tempo_medio_por_epoca_segundos"], "cor": "#ff7f0e"},
-        {"nome": "Fine-Tuning", "modelo": ft.get("modelo", "MobileNetV2 - Fine-Tuning"), "accVal": ft["melhor_acuracia_validacao_pct"], "melhorEpoca": ft["melhor_epoca"], "epocasExec": ft_epocas, "lr": str(ft["learning_rate"]), "batchSize": ft["batch_size"], "tempoSeg": ft["tempo_total_segundos"], "tempoMin": ft["tempo_total_minutos"], "tempoEpoca": ft_media, "cor": "#2ca02c"},
+        {
+            "nome": "CNN From Scratch",
+            "modelo": cnn.get("modelo", "CNNClassificadorGatos (3 blocos)"),
+            "accVal": cnn["melhor_acuracia_validacao_pct"],
+            "melhorEpoca": cnn_melhor_epoca,
+            "epocasExec": cnn["epocas_executadas"],
+            "lr": str(cnn_lr),
+            "batchSize": cnn_batch,
+            "tempoSeg": cnn["tempo_total_segundos"],
+            "tempoMin": cnn["tempo_total_minutos"],
+            "tempoEpoca": cnn["tempo_medio_por_epoca_segundos"],
+            "cor": "#1f77b4",
+        },
+        {
+            "nome": "Transfer Learning",
+            "modelo": tl.get("modelo", "MobileNetV2 - Transfer Learning"),
+            "accVal": tl["melhor_acuracia_validacao_pct"],
+            "melhorEpoca": tl["melhor_epoca"],
+            "epocasExec": tl["epocas_totais"],
+            "lr": str(tl["learning_rate"]),
+            "batchSize": tl["batch_size"],
+            "tempoSeg": tl["tempo_total_segundos"],
+            "tempoMin": tl["tempo_total_minutos"],
+            "tempoEpoca": tl["tempo_medio_por_epoca_segundos"],
+            "cor": "#ff7f0e",
+        },
+        {
+            "nome": "Fine-Tuning",
+            "modelo": ft.get("modelo", "MobileNetV2 - Fine-Tuning"),
+            "accVal": ft["melhor_acuracia_validacao_pct"],
+            "melhorEpoca": ft["melhor_epoca"],
+            "epocasExec": ft_epocas,
+            "lr": str(ft["learning_rate"]),
+            "batchSize": ft["batch_size"],
+            "tempoSeg": ft["tempo_total_segundos"],
+            "tempoMin": ft["tempo_total_minutos"],
+            "tempoEpoca": ft_media,
+            "cor": "#2ca02c",
+        },
     ]
+
     melhor = max(abordagens, key=lambda x: x["accVal"])
     rapido = min(abordagens, key=lambda x: x["tempoMin"])
     ganho = round(melhor["accVal"] - abordagens[0]["accVal"], 2)
-    tot_t = sum(i["suporte"] for i in ESPECIES_TESTE_CNN)
-    ok_t = sum(i["acertos"] for i in ESPECIES_TESTE_CNN)
-    acc_t = round((ok_t / tot_t) * 100, 2) if tot_t else 0.0
+
+    especies_lista = esp_json["especies"]
+    tot_t = esp_json.get("total_imagens")
+    if tot_t is None:
+        tot_t = sum(int(i["suporte"]) for i in especies_lista)
+    ok_t = esp_json.get("total_acertos")
+    if ok_t is None:
+        ok_t = sum(int(i["acertos"]) for i in especies_lista)
+    acc_t = esp_json.get("acuracia_teste_pct")
+    if acc_t is None:
+        acc_t = round((ok_t / tot_t) * 100, 2) if tot_t else 0.0
+
     kpis = [
-        {"label": "Melhor Acurácia (Validação)", "value": f"{fmt_ptbr(melhor['accVal'], 2)}%", "detail": f"{melhor['modelo']} (época {melhor['melhorEpoca']}/{melhor['epocasExec']})", "highlight": True},
-        {"label": "Ganho sobre CNN do Zero", "value": f"{fmt_ptbr(ganho, 2, sinal=True)} p.p.", "detail": f"De {fmt_ptbr(abordagens[0]['accVal'], 2)}% para {fmt_ptbr(melhor['accVal'], 2)}%", "highlight": True},
-        {"label": "Menor Tempo Total (CPU)", "value": f"{fmt_ptbr(rapido['tempoMin'], 2)} min", "detail": f"{rapido['nome']} ({fmt_ptbr(rapido['tempoSeg'], 2)} s)", "highlight": False},
-        {"label": "Acurácia em Teste (CNN)", "value": f"{fmt_ptbr(acc_t, 2)}%", "detail": f"{fmt_ptbr(ok_t, 0)} acertos em {fmt_ptbr(tot_t, 0)} imagens ({len(ESPECIES_TESTE_CNN)} espécies)", "highlight": False},
+        {
+            "label": "Melhor Acurácia (Validação)",
+            "value": f"{fmt_ptbr(melhor['accVal'], 2)}%",
+            "detail": f"{melhor['modelo']} (época {melhor['melhorEpoca']}/{melhor['epocasExec']})",
+            "highlight": True,
+        },
+        {
+            "label": "Ganho sobre CNN do Zero",
+            "value": f"{fmt_ptbr(ganho, 2, sinal=True)} p.p.",
+            "detail": f"De {fmt_ptbr(abordagens[0]['accVal'], 2)}% para {fmt_ptbr(melhor['accVal'], 2)}%",
+            "highlight": True,
+        },
+        {
+            "label": "Menor Tempo Total",
+            "value": f"{fmt_ptbr(rapido['tempoMin'], 2)} min",
+            "detail": f"{rapido['nome']} ({fmt_ptbr(rapido['tempoSeg'], 2)} s)",
+            "highlight": False,
+        },
+        {
+            "label": "Acurácia em Teste (CNN)",
+            "value": f"{fmt_ptbr(acc_t, 2)}%",
+            "detail": f"{fmt_ptbr(ok_t, 0)} acertos em {fmt_ptbr(tot_t, 0)} imagens ({len(especies_lista)} espécies)",
+            "highlight": False,
+        },
     ]
+
     externo = []
     for chave, rotulo in [("desenvolvimento", "Desenvolvimento (test)"), ("mundo_real_padronizado", "Mundo Real Padronizado")]:
+        if chave not in ext["resultados"] or "inferencias" not in ext["resultados"][chave]:
+            raise KeyError(f"Estrutura 'resultados.{chave}.inferencias' ausente no JSON de teste externo.")
         for inf in ext["resultados"][chave]["inferencias"]:
-            externo.append({"origem": rotulo, "arquivo": inf["arquivo"].replace("\\", "/"), "real": inf["classe_real"], "pred": inf["classe_predita"], "conf": inf["confianca_percentual"], "comp": inf["classes_compativeis"], "acertou": inf["acertou"]})
-    return {"ambiente": comp.get("ambiente", hw.get("sistema_operacional", "windows")).lower(), "hardware": hw, "kpis": kpis, "abordagens": abordagens, "especiesTesteCNN": ESPECIES_TESTE_CNN, "testeExternoMeta": {"dataset_externo": ext["dataset_externo"], "seed": ext["seed"], "dispositivo": ext["dispositivo"], "modelo": ext["modelo"].replace("\\", "/"), "indicadores_dev": ext["resultados"]["desenvolvimento"]["indicadores"], "indicadores_ext": ext["resultados"]["mundo_real_padronizado"]["indicadores"]}, "testeExterno": externo, "graficos": graficos}
+            externo.append({
+                "origem": rotulo,
+                "arquivo": inf["arquivo"].replace("\\", "/"),
+                "real": inf["classe_real"],
+                "pred": inf["classe_predita"],
+                "conf": inf["confianca_percentual"],
+                "comp": inf["classes_compativeis"],
+                "acertou": inf["acertou"],
+            })
+
+    return {
+        "ambiente": ambiente,
+        "rotuloAmbiente": rotulo_env,
+        "hardware": hw,
+        "kpis": kpis,
+        "abordagens": abordagens,
+        "especiesTesteCNN": especies_lista,
+        "testeEspeciesMeta": {
+            "total_imagens": tot_t,
+            "total_acertos": ok_t,
+            "acuracia_teste_pct": acc_t,
+        },
+        "testeExternoMeta": {
+            "dataset_externo": ext["dataset_externo"],
+            "seed": ext["seed"],
+            "dispositivo": ext["dispositivo"],
+            "modelo": ext["modelo"].replace("\\", "/"),
+            "indicadores_dev": ext["resultados"]["desenvolvimento"]["indicadores"],
+            "indicadores_ext": ext["resultados"]["mundo_real_padronizado"]["indicadores"],
+        },
+        "testeExterno": externo,
+        "graficos": graficos,
+    }
 
 
-def gerar_relatorio_windows(base_dir: Path = BASE_DIR, saida_rel: str = DEFAULT_OUTPUT_REL, embutir_base64: bool = True) -> Path:
-    destino = Path(saida_rel) if Path(saida_rel).is_absolute() else base_dir / saida_rel
+def gerar_relatorio(
+    base_dir: Path = BASE_DIR,
+    ambiente: str | None = None,
+    saida_rel: str | None = None,
+    embutir_base64: bool = True,
+) -> Path:
+    env_resolvido = resolver_ambiente(ambiente)
+    saida_efetiva = saida_rel if (saida_rel is not None and str(saida_rel).strip()) else caminho_saida_padrao(env_resolvido)
+    destino = Path(saida_efetiva) if Path(saida_efetiva).is_absolute() else base_dir / saida_efetiva
     destino.parent.mkdir(parents=True, exist_ok=True)
-    dados = carregar_jsons(base_dir)
-    graficos = resolver_graficos(base_dir, destino, embutir_base64=embutir_base64)
-    payload_str = json.dumps(montar_payload(dados, graficos), ensure_ascii=False, indent=2).replace("</", r"<\/")
+
+    rotulo_env = env_resolvido.upper() if env_resolvido == "linux" else env_resolvido.capitalize()
+    json_paths = construir_json_paths(base_dir, env_resolvido)
+    chart_specs = construir_chart_specs(env_resolvido, rotulo_env)
+
+    dados = carregar_jsons(base_dir, json_paths)
+    graficos = resolver_graficos(base_dir, destino, chart_specs, embutir_base64=embutir_base64)
+    payload_str = json.dumps(montar_payload(dados, graficos, env_resolvido), ensure_ascii=False, indent=2).replace("</", r"<\/")
     html_final = HTML_TEMPLATE.replace("/*__REPORT_DATA_JSON__*/", payload_str, 1)
     destino.write_text(html_final, encoding="utf-8")
-    print(f"Gerado: {destino} | JSONs: {len(dados)} | Gráficos: {len(graficos)}")
+    print(f"Gerado: {destino} | Ambiente: {env_resolvido} | JSONs: {len(dados)} | Gráficos: {len(graficos)}")
     return destino
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Gera relatório HTML Windows a partir dos JSONs e gráficos locais.")
-    parser.add_argument("--saida", default=DEFAULT_OUTPUT_REL, help=f"Caminho relativo à raiz (padrão: {DEFAULT_OUTPUT_REL})")
-    parser.add_argument("--sem-base64", action="store_true", help="Usa caminhos relativos sem embutir imagens em Base64.")
+    parser = argparse.ArgumentParser(description="Gera relatório HTML a partir dos JSONs e gráficos locais do ambiente.")
+    parser.add_argument(
+        "--ambiente",
+        choices=AMBIENTES_SUPORTADOS,
+        default=None,
+        help="Ambiente alvo (windows ou linux). Se omitido, detecta automaticamente pelo sistema operacional.",
+    )
+    parser.add_argument(
+        "--saida",
+        default=None,
+        help="Caminho relativo à raiz (padrão: relatorios/<ambiente>/relatorio_<ambiente>.html).",
+    )
+    parser.add_argument(
+        "--sem-base64",
+        action="store_true",
+        help="Usa caminhos relativos sem embutir imagens em Base64.",
+    )
     args = parser.parse_args()
-    gerar_relatorio_windows(BASE_DIR, saida_rel=args.saida, embutir_base64=not args.sem_base64)
+    gerar_relatorio(
+        BASE_DIR,
+        ambiente=args.ambiente,
+        saida_rel=args.saida,
+        embutir_base64=not args.sem_base64,
+    )

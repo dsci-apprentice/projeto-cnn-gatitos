@@ -1,7 +1,7 @@
 {
     "modelo": "MobileNetV2 - Fine-Tuning",
-    "tempo_total_segundos": 1587.89,
-    "tempo_total_minutos": 26.46,
+    "tempo_total_segundos": 1647.12,
+    "tempo_total_minutos": 27.45,
     "melhor_acuracia_validacao_pct": 94.96,
     "melhor_epoca": 10,
     "epocas_totais": 10,
